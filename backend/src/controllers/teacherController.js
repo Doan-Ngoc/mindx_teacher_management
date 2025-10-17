@@ -16,13 +16,24 @@ exports.getTeachers = async (req, res, next) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .populate({ path: "userId", select: "name email phoneNumber address" })
-        .populate({ path: "teacherPositions", select: "name code des" })
+        .populate({
+          path: "userId",
+          select: "name email phoneNumber address",
+        })
+        .populate({
+          path: "teacherPositionsId",
+          select: "name isDeleted isActive",
+        })
         .lean(),
     ]);
 
     const list = teachers.map((t) => {
       const user = t.userId || {};
+      // Filter out deleted or inactive positions
+      const activePositions = (t.teacherPositionsId || []).filter(
+        (pos) => pos && !pos.isDeleted && pos.isActive
+      );
+
       return {
         _id: t._id,
         code: t.code,
@@ -31,13 +42,17 @@ exports.getTeachers = async (req, res, next) => {
         phoneNumber: user.phoneNumber,
         isActive: t.isActive,
         address: user.address,
-        teacherPositions: t.teacherPositions,
-        degrees: t.degrees,
+        teacherPositions: activePositions,
+        degrees: t.degrees || [],
       };
     });
 
-    res.json({ success: true, data: { total, page, limit, list } });
+    res.json({
+      success: true,
+      data: { total, page, limit, list },
+    });
   } catch (err) {
+    console.error("Error in getTeachers:", err);
     next(err);
   }
 };
@@ -57,10 +72,23 @@ exports.createTeacher = async (req, res, next) => {
       teacherPositions,
       degrees,
     } = req.body;
-    if (!name || !email)
-      return res
-        .status(400)
-        .json({ success: false, message: "name and email required" });
+
+    console.log("Received data:", req.body);
+
+    // Validate required fields
+    if (!name || !email || !phoneNumber || !identity || !address || !dob) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng điền đầy đủ thông tin bắt buộc",
+      });
+    }
+
+    if (!teacherPositions || teacherPositions.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Vui lòng chọn ít nhất một vị trí công tác",
+      });
+    }
 
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser)
@@ -82,11 +110,11 @@ exports.createTeacher = async (req, res, next) => {
     const code = await generateUniqueTeacherCode();
     const teacher = new Teacher({
       userId: user._id,
-      isActive,
+      isActive: isActive !== undefined ? isActive : true,
       code,
       startDate,
       endDate,
-      teacherPositions,
+      teacherPositionsId: teacherPositions, // Fix field name
       degrees,
     });
     await teacher.save();

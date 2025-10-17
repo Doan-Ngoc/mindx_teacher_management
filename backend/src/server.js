@@ -25,16 +25,53 @@ app.get("/test-data", async (req, res) => {
   try {
     const userCount = await User.countDocuments();
     const teacherCount = await Teacher.countDocuments();
+    const positionCount =
+      await require("./models/TeacherPosition").countDocuments();
     const users = await User.find().limit(5);
     const teachers = await Teacher.find().limit(5);
+    const positions = await require("./models/TeacherPosition").find().limit(5);
 
     res.json({
       success: true,
       data: {
         userCount,
         teacherCount,
+        positionCount,
         sampleUsers: users,
         sampleTeachers: teachers,
+        samplePositions: positions,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get("/debug-teachers", async (req, res) => {
+  try {
+    const TeacherPosition = require("./models/TeacherPosition");
+
+    // Get raw teacher data first
+    const rawTeacher = await Teacher.findOne({ isDeleted: false });
+    console.log("Raw teacher data:", rawTeacher);
+
+    // Get a teacher with populated data
+    const teacher = await Teacher.findOne({ isDeleted: false })
+      .populate("userId", "name email phoneNumber address")
+      .populate("teacherPositions", "name code des");
+
+    // Get all positions for reference
+    const allPositions = await TeacherPosition.find({});
+
+    res.json({
+      success: true,
+      data: {
+        rawTeacher: rawTeacher,
+        populatedTeacher: teacher,
+        hasUserId: !!teacher?.userId,
+        positionCount: teacher?.teacherPositions?.length || 0,
+        positions: teacher?.teacherPositions || [],
+        allPositions: allPositions,
       },
     });
   } catch (err) {
